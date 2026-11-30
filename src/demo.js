@@ -98,10 +98,13 @@ export function seedDemo({ force = false } = {}) {
 export function ensureDemoPool() {
   const condo = demoCondo() || seedDemo();
   const latest = q.one('SELECT * FROM periods WHERE condo_id = ? ORDER BY key DESC LIMIT 1', condo.id);
-  const open = q.all(`SELECT c.id, u.token FROM charges c JOIN units u ON u.id = c.unit_id
+  const current = currentPeriodKey();
+  // Si cambió el mes, el demo abre el mes en curso para que no se vea vencido.
+  const behind = latest.key < current;
+  const open = behind ? [] : q.all(`SELECT c.id, u.token FROM charges c JOIN units u ON u.id = c.unit_id
     WHERE c.period_id = ? AND c.status != 'paid' AND c.is_sample = 0`, latest.id);
   if (open.length) return { condo, open };
-  const period = tx(() => seedLivePeriod(condo, nextPeriodKey(latest.key)));
+  const period = tx(() => seedLivePeriod(condo, behind ? current : nextPeriodKey(latest.key)));
   return {
     condo,
     open: q.all(`SELECT c.id, u.token FROM charges c JOIN units u ON u.id = c.unit_id
