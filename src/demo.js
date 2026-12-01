@@ -58,13 +58,12 @@ function seedLivePeriod(condo, key) {
   return period;
 }
 
-export function seedDemo({ force = false } = {}) {
-  const existing = demoCondo();
-  if (existing && !force) return existing;
+/** Crea el condominio de ejemplo. Si todavía no hay demo, queda como demo. */
+export function seedDemo() {
   return tx(() => {
-    if (existing) q.run('DELETE FROM condos WHERE id = ?', existing.id);
-    const r = q.run(`INSERT INTO condos (name, address, kind, default_fee_cents, due_day, is_demo)
-      VALUES ('Torres Jacarandas', 'Ejemplo ficticio · CDMX', 'edificio', ?, 10, 1)`, FEE);
+    const asDemo = demoCondo() ? 0 : 1;
+    const r = q.run(`INSERT INTO condos (name, address, kind, default_fee_cents, due_day, is_demo, sample)
+      VALUES ('Torres Jacarandas', 'Ejemplo ficticio · CDMX', 'edificio', ?, 10, ?, 1)`, FEE, asDemo);
     const condo = q.one('SELECT * FROM condos WHERE id = ?', Number(r.lastInsertRowid));
     let i = 0;
     for (const tower of ['A', 'B']) {
@@ -90,24 +89,41 @@ export function seedDemo({ force = false } = {}) {
       });
     }
     seedLivePeriod(condo, cur);
-    return condo;
+    return q.one('SELECT * FROM condos WHERE id = ?', condo.id);
   });
 }
 
-/** Cargos reales pendientes del demo; si se acabaron, abre el siguiente mes. */
+/** Marca un condominio como el demo público (solo puede haber uno). */
+export function setDemo(condoId) {
+  tx(() => {
+    q.run('UPDATE condos SET is_demo = 0 WHERE is_demo = 1');
+    q.run('UPDATE condos SET is_demo = 1 WHERE id = ?', condoId);
+  });
+}
+
+export function clearDemo() {
+  q.run('UPDATE condos SET is_demo = 0 WHERE is_demo = 1');
+}
+
+const openCharges = (periodId) => q.all(`SELECT c.id, u.token FROM charges c JOIN units u ON u.id = c.unit_id
+  WHERE c.period_id = ? AND u.active = 1 AND c.status != 'paid' AND c.is_sample = 0`, periodId);
+
+/**
+ * Devuelve el demo y sus cargos pendientes que se pueden pagar, o null si no hay demo.
+ * Solo el condominio de ejemplo se rellena solo (mes en curso y nuevos cargos de prueba);
+ * un condominio real elegido como demo se muestra tal como está.
+ */
 export function ensureDemoPool() {
-  const condo = demoCondo() || seedDemo();
+  const condo = demoCondo();
+  if (!condo) return null;
   const latest = q.one('SELECT * FROM periods WHERE condo_id = ? ORDER BY key DESC LIMIT 1', condo.id);
+  if (!condo.sample) return { condo, open: latest ? openCharges(latest.id) : [] };
+
   const current = currentPeriodKey();
   // Si cambió el mes, el demo abre el mes en curso para que no se vea vencido.
-  const behind = latest.key < current;
-  const open = behind ? [] : q.all(`SELECT c.id, u.token FROM charges c JOIN units u ON u.id = c.unit_id
-    WHERE c.period_id = ? AND c.status != 'paid' AND c.is_sample = 0`, latest.id);
+  const behind = !latest || latest.key < current;
+  const open = behind ? [] : openCharges(latest.id);
   if (open.length) return { condo, open };
   const period = tx(() => seedLivePeriod(condo, behind ? current : nextPeriodKey(latest.key)));
-  return {
-    condo,
-    open: q.all(`SELECT c.id, u.token FROM charges c JOIN units u ON u.id = c.unit_id
-      WHERE c.period_id = ? AND c.status != 'paid' AND c.is_sample = 0`, period.id),
-  };
+  return { condo, open: openCharges(period.id) };
 }

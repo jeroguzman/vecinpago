@@ -7,7 +7,7 @@ import { q, newToken } from './db.js';
 import * as billing from './billing.js';
 import { verify } from './webhooks.js';
 import { reconcileCharge, startReconciler } from './reconcile.js';
-import { seedDemo, ensureDemoPool, demoCondo } from './demo.js';
+import { seedDemo, ensureDemoPool, demoCondo, setDemo, clearDemo } from './demo.js';
 import * as views from './views/pages.js';
 
 const app = express();
@@ -130,12 +130,14 @@ app.get('/', (req, res) => send(res, views.landing()));
 app.get('/health', (req, res) => res.json({ ok: true, mock: config.peyMock }));
 
 app.get('/demo', (req, res) => {
-  const { condo } = ensureDemoPool();
-  renderDashboard(req, res, condo, { admin: false, demo: true, liveSrc: `/demo${req.query.p ? `?p=${Number(req.query.p)}` : ''}` });
+  const pool = ensureDemoPool();
+  if (!pool) return send(res, views.noDemo(), 404);
+  renderDashboard(req, res, pool.condo, { admin: false, demo: true, liveSrc: `/demo${req.query.p ? `?p=${Number(req.query.p)}` : ''}` });
 });
 app.get('/demo/probar', (req, res) => {
-  const { open } = ensureDemoPool();
-  const pick = open[Math.floor(Math.random() * open.length)];
+  const pool = ensureDemoPool();
+  if (!pool?.open.length) return res.redirect('/demo');
+  const pick = pool.open[Math.floor(Math.random() * pool.open.length)];
   res.redirect(`/r/${pick.token}?demo=1`);
 });
 
@@ -241,11 +243,16 @@ app.get('/events/unit/:token', (req, res) => {
 
 // Administración
 app.get('/admin', requireAdmin, (req, res) => {
-  const condos = q.all('SELECT * FROM condos ORDER BY is_demo, name').map((c) => {
+  const condos = q.all('SELECT * FROM condos ORDER BY is_demo DESC, sample, name').map((c) => {
     const latest = q.one('SELECT id FROM periods WHERE condo_id = ? ORDER BY key DESC LIMIT 1', c.id);
-    return { ...c, units: q.one('SELECT count(*) AS n FROM units WHERE condo_id = ?', c.id).n, pct: latest ? billing.periodStats(latest.id).pct : 0 };
+    return { ...c, units: q.one('SELECT count(*) AS n FROM units WHERE condo_id = ? AND active = 1', c.id).n, pct: latest ? billing.periodStats(latest.id).pct : 0 };
   });
-  send(res, views.condoList({ condos }));
+  send(res, views.condoList({ condos, flash: req.query.ok }));
+});
+
+app.post('/admin/condos/ejemplo', requireAdmin, (req, res) => {
+  const condo = seedDemo();
+  res.redirect(`/admin?ok=${encodeURIComponent(`Se creó "${condo.name}" con datos de ejemplo${condo.is_demo ? ' y quedó como demo' : ''}`)}`);
 });
 
 app.post('/admin/condos', requireAdmin, (req, res) => {
@@ -330,9 +337,40 @@ app.get('/admin/c/:cid/u/:uid', requireAdmin, (req, res) => {
   send(res, views.unitDetail({ condo: req.condo, unit, charges, payments, balance: billing.unitBalance(unit.id) }));
 });
 
+// Demo público y eliminación
+// Vuelve a la página desde donde se hizo la acción (solo rutas de /admin) con un mensaje.
+const backWith = (req, msg) => {
+  const to = String(req.body.back || '').startsWith('/admin') ? String(req.body.back) : '/admin';
+  return `${to.split('?')[0]}?ok=${encodeURIComponent(msg)}`;
+};
+
+app.post('/admin/c/:cid/demo', requireAdmin, (req, res) => {
+  setDemo(req.condo.id);
+  res.redirect(backWith(req, `"${req.condo.name}" es ahora el demo público`));
+});
+
+app.post('/admin/c/:cid/quitar-demo', requireAdmin, (req, res) => {
+  if (req.condo.is_demo) clearDemo();
+  res.redirect(backWith(req, 'Ya no hay demo público'));
+});
+
+app.post('/admin/c/:cid/eliminar', requireAdmin, (req, res) => {
+  if (String(req.body.confirm || '').trim() !== req.condo.name) {
+    return res.redirect(`/admin/c/${req.condo.id}/ajustes?err=${encodeURIComponent('Para eliminarlo escribe el nombre exacto del condominio')}`);
+  }
+  // Unidades, periodos, cargos y pagos se borran en cascada.
+  q.run('DELETE FROM condos WHERE id = ?', req.condo.id);
+  res.redirect(`/admin?ok=${encodeURIComponent(`Se eliminó "${req.condo.name}"`)}`);
+});
+
 app.get('/admin/c/:cid/ajustes', requireAdmin, asyncH(async (req, res) => {
   const condo = await billing.refreshBank(req.condo.id);
-  send(res, views.settingsPage({ condo, flash: req.query.ok, error: req.query.err, testClabe: billing.TEST_CLABE }));
+  const counts = {
+    units: q.one('SELECT count(*) AS n FROM units WHERE condo_id = ?', condo.id).n,
+    charges: q.one('SELECT count(*) AS n FROM charges c JOIN units u ON u.id = c.unit_id WHERE u.condo_id = ?', condo.id).n,
+    payments: q.one("SELECT count(*) AS n FROM payments WHERE condo_id = ? AND method != 'SAMPLE'", condo.id).n,
+  };
+  send(res, views.settingsPage({ condo, counts, flash: req.query.ok, error: req.query.err, testClabe: billing.TEST_CLABE }));
 }));
 
 app.post('/admin/c/:cid/ajustes', requireAdmin, (req, res) => {
@@ -388,8 +426,8 @@ app.use((err, req, res, _next) => {
   res.status(500).type('text').send(msg);
 });
 
-// Arranque
-seedDemo();
+// Arranque: en una base nueva se crea el condominio de ejemplo como demo.
+if (!q.one('SELECT count(*) AS n FROM condos').n) seedDemo();
 startReconciler();
 app.listen(config.port, () => {
   console.log(`VecinPago en ${config.baseUrl} · ${config.peyMock ? 'modo SIMULADO' : 'API de pey en producción'}`);

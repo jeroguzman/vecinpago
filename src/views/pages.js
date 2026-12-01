@@ -2,6 +2,7 @@ import { html, raw, money, dateTime, dateLong, STATUS, BANK_STATUS } from './htm
 import { layout } from './layout.js';
 import { config } from '../config.js';
 
+const KIND = { condominio: 'Condominio', privada: 'Privada residencial', edificio: 'Edificio de departamentos' };
 const firstName = (n) => (n || '').trim().split(/\s+/)[0] || '—';
 const waLink = (unit, text) => `https://wa.me/${unit.phone ? `52${unit.phone}` : ''}?text=${encodeURIComponent(text)}`;
 const portalUrl = (token) => `${config.baseUrl}/r/${token}`;
@@ -84,18 +85,36 @@ export function login({ error }) {
   });
 }
 
-export function condoList({ condos }) {
+export function condoList({ condos, flash }) {
+  const hasSample = condos.some((c) => c.sample);
   return layout({
     title: 'Condominios',
     nav: adminNav(null),
     body: html`
-<div class="row between"><h1>Tus condominios</h1></div>
+<h1>Tus condominios</h1>
+${flash ? html`<div class="alert ok">${flash}</div>` : ''}
 <div class="stack">
 ${condos.map((c) => html`
-  <a class="card row between" href="/admin/c/${c.id}" style="text-decoration:none;color:inherit">
-    <div><h2 style="margin:0">${c.name}</h2><span class="muted small">${c.units} unidades · cuota ${money(c.default_fee_cents)}${c.is_demo ? ' · demo' : ''}</span></div>
-    <span class="chip ${c.pct >= 80 ? 'ok' : c.pct >= 40 ? 'warn' : 'due'}">${c.pct}% cobrado este mes</span>
-  </a>`)}
+  <div class="card condo-row">
+    <a class="condo-main" href="/admin/c/${c.id}">
+      <h2>${c.name}</h2>
+      <span class="muted small">${KIND[c.kind] || 'Condominio'} · ${c.units} unidades · cuota ${money(c.default_fee_cents)}</span>
+    </a>
+    <div class="row condo-chips">
+      ${c.is_demo ? html`<span class="chip accent">Demo público</span>` : ''}
+      ${c.sample ? html`<span class="chip plain">Datos de ejemplo</span>` : ''}
+      <span class="chip ${c.pct >= 80 ? 'ok' : c.pct >= 40 ? 'warn' : 'due'}">${c.pct}% cobrado</span>
+    </div>
+    <div class="row condo-actions">
+      <a class="btn sm" href="/admin/c/${c.id}">Abrir</a>
+      <a class="btn sm" href="/admin/c/${c.id}/ajustes">Editar</a>
+      ${c.is_demo
+        ? html`<form method="post" action="/admin/c/${c.id}/quitar-demo"><input type="hidden" name="back" value="/admin"><button class="btn sm">Quitar del demo</button></form>`
+        : html`<form method="post" action="/admin/c/${c.id}/demo"><input type="hidden" name="back" value="/admin"><button class="btn sm">Usar como demo</button></form>`}
+      <a class="btn sm danger-text" href="/admin/c/${c.id}/ajustes#eliminar">Eliminar</a>
+    </div>
+  </div>`)}
+  ${condos.length ? '' : html`<div class="card"><p class="muted" style="margin:0">Todavía no tienes condominios.</p></div>`}
   <form class="card" method="post" action="/admin/condos">
     <h2>Nuevo condominio, privada o edificio</h2>
     <div class="fields">
@@ -107,6 +126,10 @@ ${condos.map((c) => html`
     <div class="field"><label>Dirección (opcional)</label><input name="address"></div>
     <button class="btn primary">Crear</button>
   </form>
+  ${hasSample ? '' : html`<form class="card row between" method="post" action="/admin/condos/ejemplo">
+    <div><h2 style="margin:0 0 2px">Condominio de ejemplo</h2><p class="small muted" style="margin:0">Crea "Torres Jacarandas", con 24 departamentos, historial ficticio y cobros de prueba de ${money(Math.round(config.demoAmount * 100))}.</p></div>
+    <button class="btn">Crear ejemplo</button>
+  </form>`}
 </div>`,
   });
 }
@@ -164,20 +187,24 @@ export function dashboard(data) {
   <div>
     <span class="muted small">${condo.kind === 'privada' ? 'Privada residencial' : condo.kind === 'edificio' ? 'Edificio de departamentos' : 'Condominio'}${condo.address ? ` · ${condo.address}` : ''}</span>
     <h1 style="margin:2px 0 6px">${condo.name}</h1>
-    <div class="row">${bankChip(condo)}<span class="chip plain">Cuota ${money(condo.default_fee_cents)}</span></div>
+    <div class="row">${bankChip(condo)}<span class="chip plain">Cuota ${money(condo.default_fee_cents)}</span>${admin && condo.is_demo ? html`<a class="chip accent" href="/demo" style="text-decoration:none">Demo público</a>` : ''}</div>
   </div>
   ${periods.length ? html`<form method="get" class="row"><select name="p" onchange="this.form.submit()" aria-label="Periodo">${periods.map((p) => html`<option value="${p.id}" ${p.id === period?.id ? raw('selected') : ''}>${p.name}</option>`)}</select></form>` : ''}
 </div>`;
 
+  const anyPayable = (data.tiles || []).some((t) => t.payable);
   const demoBox = demo ? html`
 <div class="card" style="margin-top:18px;border-color:var(--accent)">
   <div class="row between">
     <div style="max-width:620px">
-      <h2 style="margin:0 0 4px">Paga un departamento y mira el tablero</h2>
-      <p class="muted" style="margin:0">Este es un condominio de ejemplo conectado a la API de pey en producción. Elige un departamento pendiente,
-      paga ${money(Math.round(config.demoAmount * 100))} desde la app de tu banco y mira cómo este tablero se actualiza solo.</p>
+      <h2 style="margin:0 0 4px">Paga una unidad y mira el tablero</h2>
+      <p class="muted" style="margin:0">${condo.sample
+        ? `Este es un condominio de ejemplo conectado a la API de pey en producción. Elige un departamento pendiente, paga ${money(Math.round(config.demoAmount * 100))} desde la app de tu banco y mira cómo este tablero se actualiza solo.`
+        : 'Este condominio está conectado a la API de pey en producción. Elige una unidad pendiente, paga su cuota desde la app de tu banco y mira cómo este tablero se actualiza solo.'}</p>
     </div>
-    <a class="btn primary big" href="/demo/probar">Pagar un departamento</a>
+    ${anyPayable
+      ? html`<a class="btn primary big" href="/demo/probar">Pagar una unidad</a>`
+      : html`<span class="chip ok">Todas las unidades están al corriente</span>`}
   </div>
 </div>` : '';
 
@@ -292,7 +319,7 @@ export function unitDetail({ condo, unit, charges, payments, balance }) {
   });
 }
 
-export function settingsPage({ condo, flash, error, testClabe }) {
+export function settingsPage({ condo, flash, error, testClabe, counts }) {
   const s = BANK_STATUS[condo.bank_status];
   return layout({
     title: `Ajustes · ${condo.name}`,
@@ -301,6 +328,18 @@ export function settingsPage({ condo, flash, error, testClabe }) {
 <h1>Ajustes</h1>
 ${flash ? html`<div class="alert ok">${flash}</div>` : ''}
 ${error ? html`<div class="alert due">${error}</div>` : ''}
+<form class="card" method="post" action="/admin/c/${condo.id}/ajustes">
+  <h2>Datos del condominio</h2>
+  <p class="small muted">El cambio de cuota aplica a los cobros que generes de aquí en adelante.</p>
+  <div class="fields">
+    <div class="field"><label>Nombre</label><input name="name" value="${condo.name}" required></div>
+    <div class="field"><label>Tipo</label><select name="kind">${['condominio', 'privada', 'edificio'].map((k) => html`<option value="${k}" ${condo.kind === k ? raw('selected') : ''}>${{ condominio: 'Condominio', privada: 'Privada residencial', edificio: 'Edificio de departamentos' }[k]}</option>`)}</select></div>
+    <div class="field"><label>Cuota mensual (MXN)</label><input name="fee" type="number" min="0" step="0.01" value="${(condo.default_fee_cents / 100).toFixed(2)}"></div>
+    <div class="field"><label>Día de vencimiento</label><input name="due_day" type="number" min="1" max="28" value="${condo.due_day}"></div>
+  </div>
+  <div class="field"><label>Dirección</label><input name="address" value="${condo.address || ''}"></div>
+  <button class="btn primary">Guardar</button>
+</form>
 <div class="card">
   <h2>Cuenta que recibe los pagos</h2>
   <p class="muted">Los pagos CoDi llegan directo a esta CLABE: VecinPago nunca toca el dinero.
@@ -329,16 +368,21 @@ ${error ? html`<div class="alert due">${error}</div>` : ''}
     </form>
   </div>
 </div>
-<form class="card" method="post" action="/admin/c/${condo.id}/ajustes">
-  <h2>Datos del condominio</h2>
-  <div class="fields">
-    <div class="field"><label>Nombre</label><input name="name" value="${condo.name}" required></div>
-    <div class="field"><label>Tipo</label><select name="kind">${['condominio', 'privada', 'edificio'].map((k) => html`<option value="${k}" ${condo.kind === k ? raw('selected') : ''}>${{ condominio: 'Condominio', privada: 'Privada residencial', edificio: 'Edificio de departamentos' }[k]}</option>`)}</select></div>
-    <div class="field"><label>Cuota mensual (MXN)</label><input name="fee" type="number" min="0" step="0.01" value="${(condo.default_fee_cents / 100).toFixed(2)}"></div>
-    <div class="field"><label>Día de vencimiento</label><input name="due_day" type="number" min="1" max="28" value="${condo.due_day}"></div>
-  </div>
-  <div class="field"><label>Dirección</label><input name="address" value="${condo.address || ''}"></div>
-  <button class="btn primary">Guardar</button>
+<div class="card" id="demo">
+  <h2>Demo público</h2>
+  ${condo.is_demo
+    ? html`<div class="alert accent">Este condominio es el que se muestra en <a href="/demo">/demo</a>.</div>
+      <form method="post" action="/admin/c/${condo.id}/quitar-demo"><input type="hidden" name="back" value="/admin/c/${condo.id}/ajustes"><button class="btn">Quitar del demo</button></form>`
+    : html`<p class="muted">La página <a href="/demo">/demo</a> muestra el tablero de un condominio para que cualquiera pruebe un cobro real. Solo puede haber uno a la vez.</p>
+      ${condo.sample ? '' : html`<div class="alert warn">Si lo usas como demo, cualquiera con el link verá el tablero y podrá abrir el portal de las unidades con cobros pendientes para pagarlas por el monto real de la cuota. Los nombres de los residentes no se muestran en el tablero.</div>`}
+      <form method="post" action="/admin/c/${condo.id}/demo"><input type="hidden" name="back" value="/admin/c/${condo.id}/ajustes"><button class="btn primary">Usar como demo</button></form>`}
+</div>
+<form class="card danger-zone" id="eliminar" method="post" action="/admin/c/${condo.id}/eliminar">
+  <h2>Eliminar condominio</h2>
+  <p class="muted">Se borran sus ${counts.units} unidades, ${counts.charges} cobros y ${counts.payments} pagos registrados, junto con los links de los residentes y sus recibos. No se puede deshacer.
+  El dinero que ya se cobró sigue en la cuenta bancaria.</p>
+  <div class="field"><label for="confirm">Para confirmar, escribe <b>${condo.name}</b></label><input id="confirm" name="confirm" autocomplete="off" required></div>
+  <button class="btn danger">Eliminar definitivamente</button>
 </form>`,
   });
 }
@@ -354,7 +398,7 @@ export function portal({ unit, condo, charges, payments, balance, qrs, demo, jus
 <div class="portal">
   <p class="muted small" style="margin:0">${condo.name}</p>
   <h1>${unit.label}</h1>
-  ${demo ? html`<div class="alert">Modo demo: este es el portal que recibe cada residente. El cobro es real (${money(Math.round(config.demoAmount * 100))}) y se procesa con CoDi en producción.</div>` : ''}
+  ${demo ? html`<div class="alert">Modo demo: este es el portal que recibe cada residente. El cobro es real y se procesa con CoDi en producción.</div>` : ''}
   ${justPaid ? html`<div class="card success"><div class="check"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
       <h2>¡Pago recibido!</h2><p class="muted">Confirmado por CoDi. Tu recibo ya está disponible abajo.</p>
       ${demo ? html`<a class="btn primary" href="/demo">Ver el tablero actualizado</a>` : ''}</div>` : ''}
@@ -412,6 +456,10 @@ export function receipt({ unit, condo, payment }) {
   <button class="btn block noprint" style="margin-top:18px" onclick="print()">Imprimir o guardar PDF</button>
 </div>`,
   });
+}
+
+export function noDemo() {
+  return layout({ title: 'Demo', body: html`<div class="card" style="max-width:460px;margin:40px auto"><h1>No hay demo por ahora</h1><p class="muted">Vuelve más tarde o escríbenos para verlo funcionando.</p><a href="/">Ir al inicio</a></div>` });
 }
 
 export function notFound() {

@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS condos (
   bank_status TEXT,                        -- PENDING | PROCESSING | ACTIVE | ERROR
   bank_alias TEXT,
   bank_clabe_last4 TEXT,
-  is_demo INTEGER NOT NULL DEFAULT 0,
+  is_demo INTEGER NOT NULL DEFAULT 0,      -- el que se muestra en /demo (solo uno a la vez)
+  sample INTEGER NOT NULL DEFAULT 0,       -- condominio de ejemplo con datos ficticios
   created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
@@ -109,6 +110,14 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   received_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 `);
+
+// Migraciones para bases creadas con versiones anteriores.
+const condoCols = db.prepare('PRAGMA table_info(condos)').all().map((c) => c.name);
+if (!condoCols.includes('sample')) {
+  db.exec('ALTER TABLE condos ADD COLUMN sample INTEGER NOT NULL DEFAULT 0');
+  // Hasta ahora el único demo era el condominio de ejemplo.
+  db.exec('UPDATE condos SET sample = 1 WHERE is_demo = 1');
+}
 
 export const newToken = () => crypto.randomBytes(12).toString('base64url');
 
