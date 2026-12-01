@@ -76,12 +76,34 @@ export function registerBankAccount({ alias, name, clabe, entity, taxId }) {
   return call('POST', '/bank-account', clean({ alias, name, clabe, entity, taxId }));
 }
 
+/** POST /payment-link/create — página de pago de pey (CoDi y, si la cuenta lo tiene, tarjeta). */
+export function createPaymentLink({ amountCents, successUrl, backUrl, clientReferenceId, metadata }) {
+  return call('POST', '/payment-link/create', clean({
+    amount: pesos(amountCents),
+    successUrl,
+    backUrl,
+    hasTip: false,
+    isMultiplePayments: false,
+    clientReferenceId,
+    metadata,
+  }));
+}
+
+/** POST /payment-link/update — solo cambia el monto y solo si el link sigue PENDING (si no, 409). */
+export const updatePaymentLink = (paymentLinkId, amountCents) =>
+  call('POST', '/payment-link/update', { paymentLinkId, amount: pesos(amountCents) });
+
+export const getPaymentLink = (id) => call('GET', `/payment-link/${encodeURIComponent(id)}`);
+
 export const getBankAccount = (id) => call('GET', `/bank-account/${encodeURIComponent(id)}`);
 export const getTransaction = (id) => call('GET', `/transaction/${encodeURIComponent(id)}`);
+export const mockLinkInfo = (id) => mockLinks.get(id);
+export function markMockLinkPaid(id) { const l = mockLinks.get(id); if (l) l.status = 'PAID'; }
 export const getQrTransactions = (idc) => call('GET', `/transaction/codi/qr/${encodeURIComponent(idc)}`);
 
 // Modo simulado (PEY_MOCK=true): respuestas con la misma forma que la API real.
 const mockBank = new Map();
+const mockLinks = new Map();
 function mock(method, path, body) {
   if (method === 'POST' && path === '/codi/qr') {
     const id = crypto.randomBytes(5).toString('hex');
@@ -97,6 +119,25 @@ function mock(method, path, body) {
     const id = ulid();
     mockBank.set(id, { id, ...body, codiStatus: 'ACTIVE' });
     return { id, codiStatus: 'PENDING' };
+  }
+  if (method === 'POST' && path === '/payment-link/create') {
+    const id = ulid();
+    // La página de pago simulada vive en el propio servidor (/dev/link/:id).
+    const link = { id, ...body, status: 'PENDING', url: `${config.baseUrl}/dev/link/${id}` };
+    mockLinks.set(id, link);
+    return { id, url: link.url };
+  }
+  if (method === 'POST' && path === '/payment-link/update') {
+    const link = mockLinks.get(body.paymentLinkId);
+    if (!link) throw new PeyError(404, { error: { message: 'Payment link not found' } });
+    if (link.status !== 'PENDING') throw new PeyError(409, { error: { type: 'PAYMENT_LINK_NOT_PENDING', message: 'Payment link is not pending' } });
+    link.amount = body.amount;
+    return { id: link.id, url: link.url };
+  }
+  if (method === 'GET' && path.startsWith('/payment-link/')) {
+    const link = mockLinks.get(path.split('/').pop());
+    if (!link) throw new PeyError(404, { error: { message: 'Payment link not found' } });
+    return { ...link, transactions: [] };
   }
   if (method === 'GET' && path.startsWith('/bank-account/')) {
     return mockBank.get(path.split('/').pop()) || { id: path.split('/').pop(), codiStatus: 'ACTIVE' };

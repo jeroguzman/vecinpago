@@ -8,6 +8,12 @@ import * as pey from './pey.js';
 export const bus = new EventEmitter();
 bus.setMaxListeners(1000);
 
+/** Fecha (YYYY-MM-DD) y hora en la Ciudad de México (UTC−6, sin horario de verano). */
+export function mxNow(date = new Date()) {
+  const mx = new Date(date.getTime() - 6 * 3600 * 1000);
+  return { day: mx.toISOString().slice(0, 10), hour: mx.getUTCHours() };
+}
+
 export const TEST_CLABE = { clabe: '012180015826225713', name: 'Ramón Orraca Lascurain' };
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
@@ -162,9 +168,16 @@ export function applyPaymentEvent(evt) {
   return tx(() => {
     if (q.one('SELECT id FROM payments WHERE transaction_id = ?', evt.transactionId)) return null;
 
-    // 1) metadata.chargeId  2) transactionId de la push  3) IDC del QR
+    // 1) metadata.chargeId  2) transactionId de la push  3) IDC del QR  4) link de pago
     let charge = null;
     if (meta.app === 'vecinpago' && meta.chargeId) charge = q.one('SELECT * FROM charges WHERE id = ?', Number(meta.chargeId));
+    if (!charge && evt.paymentLinkId) {
+      const cl = q.one('SELECT charge_id FROM charge_links WHERE link_id = ?', evt.paymentLinkId);
+      if (cl) charge = q.one('SELECT * FROM charges WHERE id = ?', cl.charge_id);
+    }
+    if (!charge && /^charge-\d+$/.test(evt.clientReferenceId || '')) {
+      charge = q.one('SELECT * FROM charges WHERE id = ?', Number(evt.clientReferenceId.slice(7)));
+    }
     if (!charge && evt.type === 'codi.pn.payment_received') {
       const pr = q.one('SELECT charge_id FROM push_requests WHERE transaction_id = ?', evt.transactionId);
       if (pr) charge = q.one('SELECT * FROM charges WHERE id = ?', pr.charge_id);
@@ -175,7 +188,9 @@ export function applyPaymentEvent(evt) {
     }
 
     const ctx = charge ? chargeContext(charge.id) : null;
-    const method = evt.type === 'codi.pn.payment_received' ? 'CODI_PN' : 'CODI_QR';
+    const method = evt.type === 'codi.pn.payment_received' ? 'CODI_PN'
+      : evt.type === 'payment_link' ? (evt.paymentMethod === 'CARD' ? 'LINK_CARD' : 'LINK_CODI')
+      : 'CODI_QR';
     const r = q.run(`INSERT INTO payments (transaction_id, condo_id, unit_id, charge_id, amount_cents, method,
         tracking_key, num_ref, concept, date_paid, raw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       evt.transactionId, ctx?.condo_id ?? null, ctx?.unit_id ?? null, ctx?.id ?? null, amountCents, method,
@@ -192,6 +207,62 @@ export function applyPaymentEvent(evt) {
     }
     return { paymentId: Number(r.lastInsertRowid), ctx, amountCents, method };
   });
+}
+
+/**
+ * Webhook payment_link.status_updated (o GET /payment-link/{id}): registra cada transacción liquidada.
+ * Se registra el monto base (sin propina ni comisión). Devuelve los pagos nuevos.
+ */
+export function applyPaymentLinkEvent(evt) {
+  if (!['PAID', 'PARTIAL'].includes(evt.status)) return [];
+  const out = [];
+  for (const t of evt.transactions || []) {
+    const r = applyPaymentEvent({
+      type: 'payment_link',
+      transactionId: t.transactionId,
+      amount: t.amountBreakdown?.base ?? t.amount,
+      datePaid: t.datePaid,
+      metadata: t.metadata,
+      paymentMethod: t.paymentMethod,
+      paymentLinkId: evt.paymentLinkId,
+      clientReferenceId: evt.clientReferenceId,
+    });
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+/**
+ * Devuelve el link de pago de pey para el saldo del cargo. Reutiliza el último si el monto coincide,
+ * lo actualiza si cambió el saldo (solo se puede mientras esté PENDING) o crea uno nuevo.
+ */
+export async function ensurePaymentLink(chargeId) {
+  const c = chargeContext(chargeId);
+  if (!c) throw new Error('Cargo no encontrado');
+  if (c.status === 'paid') throw new Error('Este cargo ya está pagado');
+  if (!config.peyMock && !config.baseUrl.startsWith('https://')) {
+    throw new Error('Para crear links de pago, BASE_URL debe empezar con https://');
+  }
+  const amountCents = remaining(c);
+  const last = q.one('SELECT * FROM charge_links WHERE charge_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', chargeId);
+  if (last && last.amount_cents === amountCents) return last.url;
+  if (last) {
+    try {
+      await pey.updatePaymentLink(last.link_id, amountCents);
+      q.run('UPDATE charge_links SET amount_cents = ? WHERE link_id = ?', amountCents, last.link_id);
+      return last.url;
+    } catch { /* ya no está PENDING: se crea uno nuevo */ }
+  }
+  const portal = `${config.baseUrl}/r/${c.unit_token}`;
+  const res = await pey.createPaymentLink({
+    amountCents,
+    successUrl: `${portal}?link=1`,
+    backUrl: portal,
+    clientReferenceId: `charge-${c.id}`,
+    metadata: metaFor(c),
+  });
+  q.run('INSERT OR IGNORE INTO charge_links (link_id, charge_id, url, amount_cents) VALUES (?, ?, ?, ?)', res.id, chargeId, res.url, amountCents);
+  return res.url;
 }
 
 export function emitPayment(result) {

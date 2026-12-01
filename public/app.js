@@ -92,6 +92,22 @@
       finally { btn.disabled = false; }
       return;
     }
+    const link = e.target.closest('[data-link]');
+    if (link) {
+      e.preventDefault();
+      link.disabled = true;
+      const label = link.textContent;
+      link.textContent = 'Abriendo…';
+      try {
+        const d = await post(link.dataset.link);
+        location.href = d.url;
+      } catch (err) {
+        toast(err.message, 'err');
+        link.disabled = false;
+        link.textContent = label;
+      }
+      return;
+    }
     const copy = e.target.closest('[data-copy]');
     if (copy) {
       try { await navigator.clipboard.writeText(copy.dataset.copy); toast('Link copiado'); }

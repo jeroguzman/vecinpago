@@ -42,3 +42,14 @@ export const BANK_STATUS = {
   PROCESSING: { label: 'En registro con Banxico', cls: 'warn' },
   ERROR: { label: 'Error de registro', cls: 'due' },
 };
+
+export const METHOD = {
+  CODI_PN: 'CoDi · notificación push',
+  CODI_QR: 'CoDi · QR',
+  LINK_CODI: 'Link de pago · CoDi',
+  LINK_CARD: 'Link de pago · tarjeta',
+  SAMPLE: 'Ejemplo',
+};
+export const methodLabel = (m) => METHOD[m] || m;
+
+export const REMINDER = { before: 'Antes de vencer', due: 'Día de vencimiento', after: 'Cuota vencida' };

@@ -13,14 +13,19 @@ CoDi® es una marca de Banco de México. VecinPago no es un producto de pey ni d
 | Registrar la CLABE del condominio y consultar su estado | `POST /bank-account`, `GET /bank-account/{id}` |
 | Mandar el cobro al celular del residente | `POST /codi/pn` |
 | QR del portal del residente | `POST /codi/qr` |
-| Conciliar pagos | webhooks `codi.pn.payment_received` y `codi.qr.payment_received` |
-| Respaldo si un webhook no llega | `GET /transaction/{id}`, `GET /transaction/codi/qr/{id}` |
+| Link de pago del portal | `POST /payment-link/create`, `POST /payment-link/update` |
+| Conciliar pagos | webhooks `codi.pn.payment_received`, `codi.qr.payment_received` y `payment_link.status_updated` |
+| Respaldo si un webhook no llega | `GET /transaction/{id}`, `GET /transaction/codi/qr/{id}`, `GET /payment-link/{id}` |
 
-Cada cobro lleva `bankAccountId` (el dinero va a la cuenta del condominio, no a la nuestra), un `numRef` por cargo y `metadata.chargeId`. Para saber a qué cargo corresponde un pago se busca por `metadata.chargeId`, después por el `transactionId` de la push y al final por el IDC del QR. Lo que no coincide con nada aparece en "Pagos sin identificar".
+Cada cobro lleva `bankAccountId` (el dinero va a la cuenta del condominio, no a la nuestra), un `numRef` por cargo y `metadata.chargeId`. Para saber a qué cargo corresponde un pago se busca por `metadata.chargeId`, después por el `transactionId` de la push, el IDC del QR o el id del link de pago. Lo que no coincide con nada aparece en "Pagos sin identificar".
 
 Los webhooks se verifican con la firma de Standard Webhooks y se procesan una sola vez por `webhook-id` y por `transactionId`. Si alguno se pierde, un proceso revisa cada 90 segundos los cargos con actividad reciente, y el residente tiene un botón para verificar su pago.
 
-Si un residente paga una parte, el cargo queda como parcial y su QR se vuelve a generar por lo que falta. Si paga de más, queda saldo a favor.
+Si un residente paga una parte, el cargo queda como parcial y su QR se vuelve a generar por lo que falta; el link de pago se actualiza al nuevo saldo. Si paga de más, queda saldo a favor. Del link de pago se registra el monto base, sin propina ni comisión.
+
+## Recordatorios automáticos
+
+Cada condominio elige cuántos días antes del vencimiento, si el mismo día y cada cuántos días después se vuelve a mandar la push a quien no ha pagado. Un proceso revisa cada 15 minutos; solo envía entre 9:00 y 20:00 (hora del centro), una vez al día por cuota, hasta 6 veces y hasta un mes después del vencimiento. Si la administración mandó el cobro a mano en las últimas 12 horas, ese día no se repite.
 
 ## Correr en local
 
@@ -61,6 +66,7 @@ src/billing.js     periodos, cargos, QR y push, conciliación, saldos
 src/pey.js         cliente de la API de pey y modo simulado
 src/webhooks.js    verificación de firmas
 src/reconcile.js   conciliación de respaldo
+src/reminders.js   recordatorios automáticos
 src/demo.js        condominio de ejemplo para /demo
 src/db.js          esquema SQLite
 src/views/         HTML generado en el servidor

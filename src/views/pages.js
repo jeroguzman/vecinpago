@@ -1,4 +1,4 @@
-import { html, raw, money, dateTime, dateLong, STATUS, BANK_STATUS } from './html.js';
+import { html, raw, money, dateTime, dateLong, STATUS, BANK_STATUS, methodLabel, REMINDER } from './html.js';
 import { layout } from './layout.js';
 import { config } from '../config.js';
 
@@ -50,7 +50,7 @@ export function landing() {
     <li><span class="when">Día 1, 9:00</span><p>La administración genera el cobro de diciembre. Cada unidad recibe su cargo con su propia referencia.</p></li>
     <li><span class="when">Día 1, 9:01</span><p>A Mariana, del A-302, le llega la notificación de cobro en su banco. Paga desde el elevador.</p></li>
     <li><span class="when">Día 1, 9:01</span><p>Su departamento se pone en verde en el tablero y su recibo queda guardado con la clave de rastreo SPEI.</p></li>
-    <li><span class="when">Día 7</span><p>A los que faltan se les vuelve a mandar el cobro, o la administración les comparte su link por WhatsApp.</p></li>
+    <li><span class="when">Día 7</span><p>A los que todavía no pagan les llega un recordatorio automático con el mismo cobro, listo para aceptar.</p></li>
     <li><span class="when">Día 10</span><p>Vence la cuota. La administración ya sabe cuánto entró, quién debe y desde cuándo.</p></li>
   </ol>
 </section>
@@ -153,7 +153,19 @@ function tilesView({ tiles, demo, admin, condo }) {
   </div>`;
 }
 
-export function dashboardLive({ condo, period, stats, tiles, feed, unmatched, delinquents, admin, demo }) {
+const shortDay = (iso) => new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00Z`));
+
+function reminderCard(condo, r) {
+  if (!condo.reminders_on) {
+    return html`<div class="card"><h2>Recordatorios</h2><p class="small muted" style="margin:0">Desactivados. <a href="/admin/c/${condo.id}/ajustes#recordatorios">Activarlos</a></p></div>`;
+  }
+  return html`<div class="card"><h2>Recordatorios</h2>
+    <p class="small" style="margin:0 0 6px">${r?.next ? html`Próximo envío: <b>${shortDay(r.next)}</b> a ${r.count} ${r.count === 1 ? 'unidad' : 'unidades'}` : html`<span class="muted">No hay recordatorios pendientes.</span>`}</p>
+    ${r?.recent.length ? html`<ul class="feed">${r.recent.map((x) => html`<li><span class="small"><b>${x.unit_label}</b> · ${REMINDER[x.kind]}<br><span class="muted">${shortDay(x.day)}</span></span><span class="chip ${x.ok ? 'ok' : 'due'}">${x.ok ? 'Enviado' : 'Error'}</span></li>`)}</ul>` : ''}
+    <a class="small" href="/admin/c/${condo.id}/ajustes#recordatorios">Configurar</a></div>`;
+}
+
+export function dashboardLive({ condo, period, stats, tiles, feed, unmatched, delinquents, admin, demo, reminders }) {
   return html`
 <div class="kpis">
   <div class="kpi"><div class="v">${stats.pct}%</div><div class="l">Cobranza de ${period.name.toLowerCase()}</div><div class="bar"><i style="width:${stats.pct}%"></i></div></div>
@@ -171,9 +183,10 @@ export function dashboardLive({ condo, period, stats, tiles, feed, unmatched, de
   <div class="stack">
     <div class="card">
       <h2><span class="live-dot"></span>Pagos en vivo</h2>
-      ${feed.length ? html`<ul class="feed">${feed.map((p) => html`<li><span><b>${p.unit_label || 'Sin identificar'}</b><br><span class="small muted">${dateTime(p.date_paid)} · ${p.method === 'CODI_PN' ? 'Push CoDi' : p.method === 'CODI_QR' ? 'QR CoDi' : 'Ejemplo'}</span></span><b class="num">${money(p.amount_cents)}</b></li>`)}</ul>`
+      ${feed.length ? html`<ul class="feed">${feed.map((p) => html`<li><span><b>${p.unit_label || 'Sin identificar'}</b><br><span class="small muted">${dateTime(p.date_paid)} · ${methodLabel(p.method)}</span></span><b class="num">${money(p.amount_cents)}</b></li>`)}</ul>`
         : html`<p class="muted small">Todavía no hay pagos este periodo.</p>`}
     </div>
+    ${admin && !condo.sample ? reminderCard(condo, reminders) : ''}
     ${delinquents.length ? html`<div class="card"><h2>Morosos (2+ meses)</h2><ul class="feed">${delinquents.map((d) => html`<li><span><b>${d.label}</b><br><span class="small muted">${d.periods_due} meses</span></span><b class="num">${money(d.owed)}</b></li>`)}</ul></div>` : ''}
     ${admin && unmatched.length ? html`<div class="card"><h2>Pagos sin identificar</h2><p class="small muted">Llegaron a la cuenta pero no corresponden a un cargo de VecinPago.</p><ul class="feed">${unmatched.map((p) => html`<li><span class="small">${p.concept || '—'}<br><span class="muted">${dateTime(p.date_paid)}</span></span><b class="num">${money(p.amount_cents)}</b></li>`)}</ul></div>` : ''}
   </div>
@@ -280,7 +293,7 @@ ${flash ? html`<div class="alert ok">${flash}</div>` : ''}
   });
 }
 
-export function unitDetail({ condo, unit, charges, payments, balance }) {
+export function unitDetail({ condo, unit, charges, payments, reminders = [], balance }) {
   return layout({
     title: unit.label,
     nav: adminNav(condo, 'units'),
@@ -313,9 +326,16 @@ export function unitDetail({ condo, unit, charges, payments, balance }) {
   <h2>Pagos</h2>
   ${payments.length ? html`<div class="tablewrap"><table>
     <thead><tr><th>Fecha</th><th>Método</th><th>Clave de rastreo</th><th class="r">Monto</th><th></th></tr></thead>
-    <tbody>${payments.map((p) => html`<tr><td>${dateTime(p.date_paid)}</td><td>${p.method === 'CODI_PN' ? 'Push CoDi' : p.method === 'CODI_QR' ? 'QR CoDi' : 'Ejemplo'}</td><td class="num small">${p.tracking_key || '—'}</td><td class="r num">${money(p.amount_cents)}</td><td class="r"><a class="btn sm" href="/r/${unit.token}/recibo/${p.id}">Recibo</a></td></tr>`)}</tbody>
+    <tbody>${payments.map((p) => html`<tr><td>${dateTime(p.date_paid)}</td><td>${methodLabel(p.method)}</td><td class="num small">${p.tracking_key || '—'}</td><td class="r num">${money(p.amount_cents)}</td><td class="r"><a class="btn sm" href="/r/${unit.token}/recibo/${p.id}">Recibo</a></td></tr>`)}</tbody>
   </table></div>` : html`<p class="muted">Sin pagos registrados.</p>`}
-</div>`,
+</div>
+${reminders.length ? html`<div class="card">
+  <h2>Recordatorios automáticos</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Día</th><th>Cuota</th><th>Tipo</th><th>Resultado</th></tr></thead>
+    <tbody>${reminders.map((r) => html`<tr><td>${dateLong(r.day)}</td><td>${r.period_name}</td><td>${REMINDER[r.kind]}</td><td>${r.ok ? html`<span class="chip ok">Enviado</span>` : html`<span class="chip due" title="${r.error || ''}">Error</span>`}</td></tr>`)}</tbody>
+  </table></div>
+</div>` : ''}`,
   });
 }
 
@@ -339,6 +359,20 @@ ${error ? html`<div class="alert due">${error}</div>` : ''}
   </div>
   <div class="field"><label>Dirección</label><input name="address" value="${condo.address || ''}"></div>
   <button class="btn primary">Guardar</button>
+</form>
+<form class="card" id="recordatorios" method="post" action="/admin/c/${condo.id}/recordatorios">
+  <h2>Recordatorios automáticos</h2>
+  ${condo.sample
+    ? html`<p class="muted" style="margin:0">El condominio de ejemplo no manda recordatorios.</p>`
+    : html`<p class="small muted">A las unidades que no han pagado se les vuelve a mandar el cobro CoDi a su celular. Se envían entre 9:00 y 20:00 (hora del centro),
+      como máximo 6 veces por cuota y hasta un mes después del vencimiento.</p>
+  <label class="check-row"><input type="checkbox" name="reminders_on" value="1" ${condo.reminders_on ? raw('checked') : ''}> Mandar recordatorios automáticos</label>
+  <div class="fields">
+    <div class="field"><label>Días antes de vencer (0 = no)</label><input name="remind_before_days" type="number" min="0" max="15" value="${condo.remind_before_days}"></div>
+    <div class="field"><label>Después de vencer, cada (días, 0 = no)</label><input name="remind_after_days" type="number" min="0" max="15" value="${condo.remind_after_days}"></div>
+  </div>
+  <label class="check-row"><input type="checkbox" name="remind_on_due" value="1" ${condo.remind_on_due ? raw('checked') : ''}> También el día que vence (día ${condo.due_day})</label>
+  <button class="btn primary" style="margin-top:6px">Guardar recordatorios</button>`}
 </form>
 <div class="card">
   <h2>Cuenta que recibe los pagos</h2>
@@ -387,7 +421,7 @@ ${error ? html`<div class="alert due">${error}</div>` : ''}
   });
 }
 
-export function portal({ unit, condo, charges, payments, balance, qrs, demo, justPaid }) {
+export function portal({ unit, condo, charges, payments, balance, qrs, demo, justPaid, confirming }) {
   const payable = charges.filter((c) => c.status !== 'paid' && !c.is_sample);
   const legacy = charges.filter((c) => c.status !== 'paid' && c.is_sample);
   return layout({
@@ -399,6 +433,7 @@ export function portal({ unit, condo, charges, payments, balance, qrs, demo, jus
   <p class="muted small" style="margin:0">${condo.name}</p>
   <h1>${unit.label}</h1>
   ${demo ? html`<div class="alert">Modo demo: este es el portal que recibe cada residente. El cobro es real y se procesa con CoDi en producción.</div>` : ''}
+  ${confirming ? html`<div class="alert warn">Estamos confirmando tu pago con el banco. Esta página se actualiza sola en cuanto llegue.</div>` : ''}
   ${justPaid ? html`<div class="card success"><div class="check"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
       <h2>¡Pago recibido!</h2><p class="muted">Confirmado por CoDi. Tu recibo ya está disponible abajo.</p>
       ${demo ? html`<a class="btn primary" href="/demo">Ver el tablero actualizado</a>` : ''}</div>` : ''}
@@ -417,7 +452,10 @@ export function portal({ unit, condo, charges, payments, balance, qrs, demo, jus
     <div class="or">o escanea con la app de tu banco</div>
     ${qrs[c.id] ? html`<div class="qr" aria-label="Código QR CoDi">${raw(qrs[c.id])}</div>` : html`<p class="alert due small">No se pudo generar el QR. Intenta de nuevo en un momento.</p>`}
     <p class="small muted" style="text-align:center">Busca “CoDi” o “Cobrar/Pagar con QR” en tu app bancaria.</p>
-    <button class="btn block" data-post="/r/${unit.token}/verificar/${c.id}">Ya pagué, verificar</button>
+    <div class="or">o desde una página de pago</div>
+    <button class="btn block" data-link="/r/${unit.token}/link/${c.id}">Abrir link de pago</button>
+    <p class="small muted" style="text-align:center;margin-top:6px">Para pagar desde otro dispositivo o compartirlo con quien te ayuda a pagar.</p>
+    <button class="btn block" style="margin-top:12px" data-post="/r/${unit.token}/verificar/${c.id}">Ya pagué, verificar</button>
     ${config.peyMock ? html`<button class="btn block" data-post="/dev/simulate/${c.id}">Simular pago (modo simulado)</button>` : ''}
   </div>`) : !justPaid ? html`<div class="card success" style="margin-top:16px"><div class="check"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h2>Estás al corriente</h2><p class="muted">No tienes cuotas pendientes.</p></div>` : ''}
 
@@ -448,12 +486,27 @@ export function receipt({ unit, condo, payment }) {
     ${unit.resident_name ? html`<dt>Residente</dt><dd>${unit.resident_name}</dd>` : ''}
     <dt>Concepto</dt><dd>${payment.concept || `Mantenimiento ${payment.period_name || ''}`}</dd>
     <dt>Fecha</dt><dd>${dateTime(payment.date_paid)}</dd>
-    <dt>Método</dt><dd>${payment.method === 'CODI_PN' ? 'CoDi · notificación push' : payment.method === 'CODI_QR' ? 'CoDi · QR' : 'Ejemplo (demo)'}</dd>
+    <dt>Método</dt><dd>${methodLabel(payment.method)}</dd>
     ${payment.tracking_key ? html`<dt>Clave de rastreo</dt><dd>${payment.tracking_key}</dd>` : ''}
     ${payment.num_ref ? html`<dt>Referencia</dt><dd>${payment.num_ref}</dd>` : ''}
     <dt>Folio</dt><dd>${payment.transaction_id}</dd>
   </dl>
   <button class="btn block noprint" style="margin-top:18px" onclick="print()">Imprimir o guardar PDF</button>
+</div>`,
+  });
+}
+
+export function mockLinkPage(link) {
+  return layout({
+    title: 'Link de pago (simulado)',
+    body: html`<div class="portal card">
+  <p class="muted small" style="margin:0">Página de pago simulada · en producción esta página es de pey</p>
+  <h1>Pagar ${money(Math.round(link.amount * 100))}</h1>
+  <form method="post" action="/dev/link/${link.id}/pagar" class="stack">
+    <button class="btn primary block" name="method" value="CODI">Pagar con CoDi</button>
+    <button class="btn block" name="method" value="CARD">Pagar con tarjeta</button>
+  </form>
+  <a class="small" href="${link.backUrl}">Regresar</a>
 </div>`,
   });
 }

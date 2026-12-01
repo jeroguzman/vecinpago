@@ -109,15 +109,42 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   result TEXT,
   received_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
+
+CREATE TABLE IF NOT EXISTS charge_links (
+  link_id TEXT PRIMARY KEY,                -- ULID del link de pago de pey
+  charge_id INTEGER NOT NULL REFERENCES charges(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE TABLE IF NOT EXISTS reminder_log (
+  id INTEGER PRIMARY KEY,
+  charge_id INTEGER NOT NULL REFERENCES charges(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                      -- before | due | after
+  day TEXT NOT NULL,                       -- fecha (CDMX) en que se envió
+  ok INTEGER NOT NULL,
+  error TEXT,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
 `);
 
 // Migraciones para bases creadas con versiones anteriores.
-const condoCols = db.prepare('PRAGMA table_info(condos)').all().map((c) => c.name);
-if (!condoCols.includes('sample')) {
-  db.exec('ALTER TABLE condos ADD COLUMN sample INTEGER NOT NULL DEFAULT 0');
-  // Hasta ahora el único demo era el condominio de ejemplo.
-  db.exec('UPDATE condos SET sample = 1 WHERE is_demo = 1');
+function addColumn(table, column, definition, after) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (cols.includes(column)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  if (after) db.exec(after);
 }
+// Hasta esta columna, el único demo era el condominio de ejemplo.
+addColumn('condos', 'sample', 'INTEGER NOT NULL DEFAULT 0', 'UPDATE condos SET sample = 1 WHERE is_demo = 1');
+// Recordatorios automáticos: días antes del vencimiento (0 = no), el día que vence y cada N días después (0 = no).
+addColumn('condos', 'reminders_on', 'INTEGER NOT NULL DEFAULT 1');
+addColumn('condos', 'remind_before_days', 'INTEGER NOT NULL DEFAULT 3');
+addColumn('condos', 'remind_on_due', 'INTEGER NOT NULL DEFAULT 1');
+addColumn('condos', 'remind_after_days', 'INTEGER NOT NULL DEFAULT 3');
+addColumn('charges', 'last_reminder_day', 'TEXT');
+addColumn('charges', 'reminder_count', 'INTEGER NOT NULL DEFAULT 0');
 
 export const newToken = () => crypto.randomBytes(12).toString('base64url');
 

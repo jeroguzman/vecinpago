@@ -2,7 +2,7 @@
 import { q } from './db.js';
 import { config } from './config.js';
 import * as pey from './pey.js';
-import { applyPaymentEvent, emitPayment } from './billing.js';
+import { applyPaymentEvent, applyPaymentLinkEvent, emitPayment } from './billing.js';
 
 function toEvent(t, type, extra = {}) {
   return {
@@ -48,6 +48,13 @@ export async function reconcileCharge(chargeId) {
       }
     } catch { /* idem */ }
   }
+  const links = q.all('SELECT link_id FROM charge_links WHERE charge_id = ? ORDER BY created_at DESC LIMIT 3', chargeId);
+  for (const { link_id: linkId } of links) {
+    try {
+      const link = await pey.getPaymentLink(linkId);
+      for (const r of applyPaymentLinkEvent({ ...link, paymentLinkId: link.id })) { emitPayment(r); added++; }
+    } catch { /* idem */ }
+  }
   return added;
 }
 
@@ -56,7 +63,8 @@ export function startReconciler() {
   if (config.peyMock) return;
   const tick = async () => {
     const rows = q.all(`SELECT id FROM charges WHERE status != 'paid' AND is_sample = 0
-      AND (last_push_at > unixepoch() - 1800 OR qr_seen_at > unixepoch() - 1800)
+      AND (last_push_at > unixepoch() - 1800 OR qr_seen_at > unixepoch() - 1800
+        OR EXISTS (SELECT 1 FROM charge_links l WHERE l.charge_id = charges.id AND l.created_at > unixepoch() - 1800))
       ORDER BY coalesce(last_push_at, qr_seen_at) DESC LIMIT 10`);
     for (const r of rows) await reconcileCharge(r.id);
   };

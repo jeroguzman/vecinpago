@@ -7,6 +7,8 @@ import { q, newToken } from './db.js';
 import * as billing from './billing.js';
 import { verify } from './webhooks.js';
 import { reconcileCharge, startReconciler } from './reconcile.js';
+import { startReminders, reminderOutlook } from './reminders.js';
+import * as pey from './pey.js';
 import { seedDemo, ensureDemoPool, demoCondo, setDemo, clearDemo } from './demo.js';
 import * as views from './views/pages.js';
 
@@ -48,6 +50,10 @@ app.post('/webhooks/pey', express.raw({ type: '*/*', limit: '1mb' }), (req, res)
       const r = billing.applyPaymentEvent(evt);
       billing.emitPayment(r);
       result = r ? (r.ctx ? `applied charge ${r.ctx.id}` : 'unmatched') : 'duplicate';
+    } else if (evt.type === 'payment_link.status_updated') {
+      const rs = billing.applyPaymentLinkEvent(evt);
+      rs.forEach(billing.emitPayment);
+      result = `payment link ${evt.status}: ${rs.length} pagos nuevos`;
     } else if (/bank/i.test(evt.type || '') && (evt.codiStatus || evt.status)) {
       const n = billing.setBankStatusById(evt.id || evt.bankAccountId, evt.codiStatus || evt.status);
       result = `bank status updated (${n})`;
@@ -116,7 +122,8 @@ function loadDashboard(condo, periodId, { admin, demo, liveSrc }) {
   const feed = q.all(`SELECT p.*, u.label AS unit_label FROM payments p JOIN charges c ON c.id = p.charge_id
     LEFT JOIN units u ON u.id = p.unit_id WHERE c.period_id = ? ORDER BY p.date_paid DESC LIMIT 8`, period.id);
   const unmatched = admin ? q.all('SELECT * FROM payments WHERE charge_id IS NULL ORDER BY date_paid DESC LIMIT 5') : [];
-  return { ...base, stats: billing.periodStats(period.id), tiles, feed, unmatched, delinquents: billing.delinquents(condo.id) };
+  return { ...base, stats: billing.periodStats(period.id), tiles, feed, unmatched, delinquents: billing.delinquents(condo.id),
+    reminders: admin ? reminderOutlook(condo) : null };
 }
 
 function renderDashboard(req, res, condo, opts) {
@@ -154,6 +161,13 @@ app.get('/r/:token', asyncH(async (req, res) => {
   const listCharges = () => q.all(`SELECT c.*, p.name AS period_name, p.due_date FROM charges c JOIN periods p ON p.id = c.period_id
     WHERE c.unit_id = ? ORDER BY p.key DESC`, unit.id);
   let charges = listCharges();
+  // Al volver de la página de pago, se consulta a pey por si el webhook todavía no llega.
+  const fromLink = req.query.link === '1';
+  if (fromLink) {
+    for (const c of charges.filter((x) => x.status !== 'paid' && !x.is_sample)) await reconcileCharge(c.id);
+    charges = listCharges();
+  }
+  const stillDue = charges.some((x) => x.status !== 'paid' && !x.is_sample);
   const qrs = {};
   for (const c of charges.filter((x) => x.status !== 'paid' && !x.is_sample)) {
     try {
@@ -171,7 +185,8 @@ app.get('/r/:token', asyncH(async (req, res) => {
     unit, condo, charges, payments, qrs,
     balance: billing.unitBalance(unit.id),
     demo: Boolean(condo.is_demo),
-    justPaid: req.query.pagado === '1',
+    justPaid: req.query.pagado === '1' || (fromLink && !stillDue),
+    confirming: fromLink && stillDue,
   }));
 }));
 
@@ -202,6 +217,14 @@ app.post('/r/:token/push/:chargeId', asyncH(async (req, res) => {
   }
   await billing.sendPush(charge.id, { phone });
   res.json({ ok: true, message: 'Listo: revisa la app de tu banco y acepta el cobro CoDi.' });
+}));
+
+app.post('/r/:token/link/:chargeId', asyncH(async (req, res) => {
+  const found = unitByToken(req.params.token);
+  const charge = found && q.one('SELECT * FROM charges WHERE id = ? AND unit_id = ?', Number(req.params.chargeId), found.unit.id);
+  if (!charge || charge.is_sample) return res.status(404).json({ ok: false, error: 'Cargo no encontrado' });
+  const url = await billing.ensurePaymentLink(charge.id);
+  res.json({ ok: true, url });
 }));
 
 app.post('/r/:token/verificar/:chargeId', asyncH(async (req, res) => {
@@ -334,7 +357,9 @@ app.get('/admin/c/:cid/u/:uid', requireAdmin, (req, res) => {
   const charges = q.all(`SELECT c.*, p.name AS period_name FROM charges c JOIN periods p ON p.id = c.period_id
     WHERE c.unit_id = ? ORDER BY p.key DESC`, unit.id);
   const payments = q.all('SELECT * FROM payments WHERE unit_id = ? ORDER BY date_paid DESC', unit.id);
-  send(res, views.unitDetail({ condo: req.condo, unit, charges, payments, balance: billing.unitBalance(unit.id) }));
+  const reminders = q.all(`SELECT l.*, p.name AS period_name FROM reminder_log l JOIN charges c ON c.id = l.charge_id
+    JOIN periods p ON p.id = c.period_id WHERE c.unit_id = ? ORDER BY l.id DESC LIMIT 20`, unit.id);
+  send(res, views.unitDetail({ condo: req.condo, unit, charges, payments, reminders, balance: billing.unitBalance(unit.id) }));
 });
 
 // Demo público y eliminación
@@ -361,6 +386,13 @@ app.post('/admin/c/:cid/eliminar', requireAdmin, (req, res) => {
   // Unidades, periodos, cargos y pagos se borran en cascada.
   q.run('DELETE FROM condos WHERE id = ?', req.condo.id);
   res.redirect(`/admin?ok=${encodeURIComponent(`Se eliminó "${req.condo.name}"`)}`);
+});
+
+app.post('/admin/c/:cid/recordatorios', requireAdmin, (req, res) => {
+  const days = (v) => Math.min(15, Math.max(0, Math.floor(Number(v) || 0)));
+  q.run('UPDATE condos SET reminders_on = ?, remind_before_days = ?, remind_on_due = ?, remind_after_days = ? WHERE id = ?',
+    req.body.reminders_on ? 1 : 0, days(req.body.remind_before_days), req.body.remind_on_due ? 1 : 0, days(req.body.remind_after_days), req.condo.id);
+  res.redirect(`/admin/c/${req.condo.id}/ajustes?ok=${encodeURIComponent('Recordatorios guardados')}#recordatorios`);
 });
 
 app.get('/admin/c/:cid/ajustes', requireAdmin, asyncH(async (req, res) => {
@@ -415,6 +447,30 @@ app.post('/dev/simulate/:chargeId', (req, res) => {
   res.json({ ok: true, message: 'Pago simulado' });
 });
 
+app.get('/dev/link/:id', (req, res) => {
+  const link = config.peyMock && pey.mockLinkInfo(req.params.id);
+  if (!link) return send(res, views.notFound(), 404);
+  send(res, views.mockLinkPage(link));
+});
+
+app.post('/dev/link/:id/pagar', (req, res) => {
+  const link = config.peyMock && pey.mockLinkInfo(req.params.id);
+  if (!link) return res.status(404).end();
+  pey.markMockLinkPaid(link.id);
+  const method = req.body.method === 'CARD' ? 'CARD' : 'CODI';
+  const rs = billing.applyPaymentLinkEvent({
+    type: 'payment_link.status_updated', status: 'PAID', paymentLinkId: link.id, clientReferenceId: link.clientReferenceId,
+    remainingAmount: 0,
+    transactions: [{
+      transactionId: crypto.randomBytes(13).toString('hex').toUpperCase(), paymentMethod: method, amount: link.amount,
+      amountBreakdown: { base: link.amount, tip: 0, fee: 0 }, datePaid: Math.floor(Date.now() / 1000),
+      metadata: { trackingKey: method === 'CODI' ? `SIM${Date.now()}` : undefined, externalMetadata: link.metadata },
+    }],
+  });
+  rs.forEach(billing.emitPayment);
+  res.redirect(link.successUrl);
+});
+
 // Errores
 app.use((req, res) => send(res, views.notFound(), 404));
 app.use((err, req, res, _next) => {
@@ -429,6 +485,7 @@ app.use((err, req, res, _next) => {
 // Arranque: en una base nueva se crea el condominio de ejemplo como demo.
 if (!q.one('SELECT count(*) AS n FROM condos').n) seedDemo();
 startReconciler();
+startReminders();
 app.listen(config.port, () => {
   console.log(`VecinPago en ${config.baseUrl} · ${config.peyMock ? 'modo SIMULADO' : 'API de pey en producción'}`);
   if (config.adminPassword === 'admin') console.warn('Aviso: ADMIN_PASSWORD no configurado: la contraseña es "admin"');
