@@ -37,17 +37,17 @@ export const STATUS = {
 };
 
 export const BANK_STATUS = {
-  ACTIVE: { label: 'Activa', cls: 'ok' },
-  PENDING: { label: 'En registro con Banxico', cls: 'warn' },
-  PROCESSING: { label: 'En registro con Banxico', cls: 'warn' },
-  ERROR: { label: 'Error de registro', cls: 'due' },
+  ACTIVE: { label: 'activa', cls: 'ok' },
+  PENDING: { label: 'en registro con Banxico', cls: 'warn' },
+  PROCESSING: { label: 'en registro con Banxico', cls: 'warn' },
+  ERROR: { label: 'con error de registro', cls: 'due' },
 };
 
 export const METHOD = {
-  CODI_PN: 'CoDi · notificación push',
-  CODI_QR: 'CoDi · QR',
-  LINK_CODI: 'Link de pago · CoDi',
-  LINK_CARD: 'Link de pago · tarjeta',
+  CODI_PN: 'Push CoDi',
+  CODI_QR: 'QR CoDi',
+  LINK_CODI: 'Link de pago con CoDi',
+  LINK_CARD: 'Link de pago con tarjeta',
   SAMPLE: 'Ejemplo',
 };
 export const methodLabel = (m) => METHOD[m] || m;

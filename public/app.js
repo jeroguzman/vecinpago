@@ -56,7 +56,7 @@
       }
       if (d.kind === 'payment') {
         chime();
-        toast(`Pago recibido · ${d.unitLabel || 'sin identificar'} · ${fmt.format(d.amountCents / 100)}`, 'ok');
+        toast(d.unitLabel ? `${d.unitLabel} pagó ${fmt.format(d.amountCents / 100)}` : `Llegó un pago de ${fmt.format(d.amountCents / 100)} sin identificar`, 'ok');
         refreshLive(d.unitId);
       } else if (d.kind === 'push') {
         toast(`Cobro push enviado a ${d.unitLabel}`);

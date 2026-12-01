@@ -36,7 +36,7 @@ async function call(method, path, body) {
 const pesos = (cents) => Math.round(cents) / 100;
 const clean = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 
-/** POST /codi/qr — QR CoDi. amountCents=0 deja que el pagador escriba el monto. */
+/** POST /codi/qr: QR CoDi. amountCents=0 deja que el pagador escriba el monto. */
 export function createQr({ amountCents, concept, numRef, expiration = 0, bankAccountId, metadata }) {
   return call('POST', '/codi/qr', clean({
     amount: pesos(amountCents),
@@ -48,7 +48,7 @@ export function createQr({ amountCents, concept, numRef, expiration = 0, bankAcc
   }));
 }
 
-/** POST /codi/pn — notificación push CoDi al celular del residente. */
+/** POST /codi/pn: notificación push CoDi al celular del residente. */
 export async function createPush({ amountCents, phone, concept, numRef, expiration, bankAccountId, metadata }) {
   const body = clean({
     amount: pesos(amountCents),
@@ -71,12 +71,12 @@ export async function createPush({ amountCents, phone, concept, numRef, expirati
   }
 }
 
-/** POST /bank-account — registra la CLABE del condominio para recibir los cobros directo. */
+/** POST /bank-account: registra la CLABE del condominio para recibir los cobros directo. */
 export function registerBankAccount({ alias, name, clabe, entity, taxId }) {
   return call('POST', '/bank-account', clean({ alias, name, clabe, entity, taxId }));
 }
 
-/** POST /payment-link/create — página de pago de pey (CoDi y, si la cuenta lo tiene, tarjeta). */
+/** POST /payment-link/create: página de pago de pey (CoDi y, si la cuenta lo tiene, tarjeta). */
 export function createPaymentLink({ amountCents, successUrl, backUrl, clientReferenceId, metadata }) {
   return call('POST', '/payment-link/create', clean({
     amount: pesos(amountCents),
@@ -89,7 +89,7 @@ export function createPaymentLink({ amountCents, successUrl, backUrl, clientRefe
   }));
 }
 
-/** POST /payment-link/update — solo cambia el monto y solo si el link sigue PENDING (si no, 409). */
+/** POST /payment-link/update: solo cambia el monto y solo si el link sigue PENDING (si no, 409). */
 export const updatePaymentLink = (paymentLinkId, amountCents) =>
   call('POST', '/payment-link/update', { paymentLinkId, amount: pesos(amountCents) });
 

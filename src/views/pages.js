@@ -30,7 +30,7 @@ export function landing() {
   </div>
   <div class="phone" aria-hidden="true">
     <div class="notif">
-      <div class="notif-app">Tu banco · ahora</div>
+      <div class="notif-app"><span>Tu banco</span><span>ahora</span></div>
       <b>Solicitud de cobro CoDi</b>
       <span>Torres Jacarandas</span>
       <span class="muted">Mant Dic 2026 A-302</span>
@@ -40,7 +40,7 @@ export function landing() {
     <div class="mini-tiles">
       ${['ok', 'ok', 'due', 'ok', 'ok', 'warn', 'ok', 'due', 'ok', 'ok', 'ok', 'ok'].map((c) => html`<i class="${c}"></i>`)}
     </div>
-    <div class="mini-caption">Torres Jacarandas · 9 de 12 al corriente</div>
+    <div class="mini-caption">9 de 12 departamentos al corriente</div>
   </div>
 </section>
 
@@ -98,7 +98,7 @@ ${condos.map((c) => html`
   <div class="card condo-row">
     <a class="condo-main" href="/admin/c/${c.id}">
       <h2>${c.name}</h2>
-      <span class="muted small">${KIND[c.kind] || 'Condominio'} · ${c.units} unidades · cuota ${money(c.default_fee_cents)}</span>
+      <span class="muted small">${KIND[c.kind] || 'Condominio'}, ${c.units} unidades, cuota de ${money(c.default_fee_cents)}</span>
     </a>
     <div class="row condo-chips">
       ${c.is_demo ? html`<span class="chip accent">Demo público</span>` : ''}
@@ -135,9 +135,9 @@ ${condos.map((c) => html`
 }
 
 function bankChip(condo) {
-  if (!condo.bank_account_id) return html`<span class="chip">Cuenta ligada a la API key</span>`;
+  if (!condo.bank_account_id) return '';
   const s = BANK_STATUS[condo.bank_status] || { label: condo.bank_status, cls: '' };
-  return html`<span class="chip ${s.cls}">CLABE ••${condo.bank_clabe_last4} · ${s.label}</span>`;
+  return html`<span class="chip ${s.cls}">CLABE terminación ${condo.bank_clabe_last4}${condo.bank_status === 'ACTIVE' ? '' : `, ${s.label}`}</span>`;
 }
 
 function tilesView({ tiles, demo, admin, condo }) {
@@ -161,7 +161,7 @@ function reminderCard(condo, r) {
   }
   return html`<div class="card"><h2>Recordatorios</h2>
     <p class="small" style="margin:0 0 6px">${r?.next ? html`Próximo envío: <b>${shortDay(r.next)}</b> a ${r.count} ${r.count === 1 ? 'unidad' : 'unidades'}` : html`<span class="muted">No hay recordatorios pendientes.</span>`}</p>
-    ${r?.recent.length ? html`<ul class="feed">${r.recent.map((x) => html`<li><span class="small"><b>${x.unit_label}</b> · ${REMINDER[x.kind]}<br><span class="muted">${shortDay(x.day)}</span></span><span class="chip ${x.ok ? 'ok' : 'due'}">${x.ok ? 'Enviado' : 'Error'}</span></li>`)}</ul>` : ''}
+    ${r?.recent.length ? html`<ul class="feed">${r.recent.map((x) => html`<li><span class="small"><b>${x.unit_label}</b>, ${REMINDER[x.kind].toLowerCase()}<br><span class="muted">${shortDay(x.day)}</span></span><span class="chip ${x.ok ? 'ok' : 'due'}">${x.ok ? 'Enviado' : 'Error'}</span></li>`)}</ul>` : ''}
     <a class="small" href="/admin/c/${condo.id}/ajustes#recordatorios">Configurar</a></div>`;
 }
 
@@ -175,7 +175,7 @@ export function dashboardLive({ condo, period, stats, tiles, feed, unmatched, de
 </div>
 <div class="grid2" style="grid-template-columns:minmax(0,2fr) minmax(260px,1fr)">
   <div class="card">
-    <div class="row between"><h2 style="margin:0">Unidades · ${period.name}</h2><span class="small muted">Vence ${dateLong(period.due_date)}</span></div>
+    <div class="row between"><h2 style="margin:0">${period.name}</h2><span class="small muted">Vence el ${dateLong(period.due_date)}</span></div>
     <div class="legend"><span class="chip ok">Pagado</span><span class="chip warn">Parcial</span><span class="chip due">Pendiente</span></div>
     ${tilesView({ tiles, demo, admin, condo })}
     ${demo ? html`<p class="small muted" style="margin:12px 0 0">Toca un departamento en rojo para abrir su portal de residente y pagarlo con CoDi.</p>` : ''}
@@ -183,7 +183,7 @@ export function dashboardLive({ condo, period, stats, tiles, feed, unmatched, de
   <div class="stack">
     <div class="card">
       <h2><span class="live-dot"></span>Pagos en vivo</h2>
-      ${feed.length ? html`<ul class="feed">${feed.map((p) => html`<li><span><b>${p.unit_label || 'Sin identificar'}</b><br><span class="small muted">${dateTime(p.date_paid)} · ${methodLabel(p.method)}</span></span><b class="num">${money(p.amount_cents)}</b></li>`)}</ul>`
+      ${feed.length ? html`<ul class="feed">${feed.map((p) => html`<li><span><b>${p.unit_label || 'Sin identificar'}</b><br><span class="small muted">${methodLabel(p.method)}, ${dateTime(p.date_paid)}</span></span><b class="num">${money(p.amount_cents)}</b></li>`)}</ul>`
         : html`<p class="muted small">Todavía no hay pagos este periodo.</p>`}
     </div>
     ${admin && !condo.sample ? reminderCard(condo, reminders) : ''}
@@ -198,7 +198,7 @@ export function dashboard(data) {
   const header = html`
 <div class="row between" style="align-items:flex-end">
   <div>
-    <span class="muted small">${condo.kind === 'privada' ? 'Privada residencial' : condo.kind === 'edificio' ? 'Edificio de departamentos' : 'Condominio'}${condo.address ? ` · ${condo.address}` : ''}</span>
+    <span class="muted small">${condo.kind === 'privada' ? 'Privada residencial' : condo.kind === 'edificio' ? 'Edificio de departamentos' : 'Condominio'}${condo.address ? `, ${condo.address}` : ''}</span>
     <h1 style="margin:2px 0 6px">${condo.name}</h1>
     <div class="row">${bankChip(condo)}<span class="chip plain">Cuota ${money(condo.default_fee_cents)}</span>${admin && condo.is_demo ? html`<a class="chip accent" href="/demo" style="text-decoration:none">Demo público</a>` : ''}</div>
   </div>
@@ -212,8 +212,8 @@ export function dashboard(data) {
     <div style="max-width:620px">
       <h2 style="margin:0 0 4px">Paga una unidad y mira el tablero</h2>
       <p class="muted" style="margin:0">${condo.sample
-        ? `Este es un condominio de ejemplo conectado a la API de pey en producción. Elige un departamento pendiente, paga ${money(Math.round(config.demoAmount * 100))} desde la app de tu banco y mira cómo este tablero se actualiza solo.`
-        : 'Este condominio está conectado a la API de pey en producción. Elige una unidad pendiente, paga su cuota desde la app de tu banco y mira cómo este tablero se actualiza solo.'}</p>
+        ? `El edificio es de ejemplo, pero los cobros son reales. Elige un departamento pendiente, págalo con ${money(Math.round(config.demoAmount * 100))} desde la app de tu banco y mira cómo cambia el tablero.`
+        : 'Los cobros de este condominio son reales. Elige una unidad pendiente, paga su cuota desde la app de tu banco y mira cómo cambia el tablero.'}</p>
     </div>
     ${anyPayable
       ? html`<a class="btn primary big" href="/demo/probar">Pagar una unidad</a>`
@@ -247,7 +247,7 @@ export function dashboard(data) {
 
 export function unitsPage({ condo, units, flash }) {
   return layout({
-    title: `Unidades · ${condo.name}`,
+    title: `Unidades de ${condo.name}`,
     wide: true,
     nav: adminNav(condo, 'units'),
     body: html`
@@ -275,7 +275,7 @@ ${flash ? html`<div class="alert ok">${flash}</div>` : ''}
 <div class="grid2" style="margin-top:16px">
   <form class="card" method="post" action="/admin/c/${condo.id}/unidades">
     <h2>Agregar una unidad</h2>
-    <div class="field"><label>Unidad</label><input name="label" required placeholder="Torre A · 302 o Casa 14"></div>
+    <div class="field"><label>Unidad</label><input name="label" required placeholder="Torre A 302 o Casa 14"></div>
     <div class="field"><label>Residente</label><input name="resident_name"></div>
     <div class="fields">
       <div class="field"><label>Celular (10 dígitos)</label><input name="phone" inputmode="numeric" pattern="[0-9 ]{10,14}" placeholder="5512345678"></div>
@@ -300,7 +300,7 @@ export function unitDetail({ condo, unit, charges, payments, reminders = [], bal
     body: html`
 <a href="/admin/c/${condo.id}/unidades" class="small">← Unidades</a>
 <div class="row between" style="margin:8px 0 16px">
-  <div><h1 style="margin:0">${unit.label}</h1><span class="muted">${unit.resident_name || 'Sin residente'} · ${unit.phone || 'sin celular'}</span></div>
+  <div><h1 style="margin:0">${unit.label}</h1><span class="muted">${unit.resident_name || 'Sin residente'}, ${unit.phone ? `cel. ${unit.phone}` : 'sin celular'}</span></div>
   <div class="row">
     <a class="btn" href="/r/${unit.token}" target="_blank">Ver portal del residente</a>
     <button class="btn" data-copy="${portalUrl(unit.token)}">Copiar link</button>
@@ -316,7 +316,7 @@ export function unitDetail({ condo, unit, charges, payments, reminders = [], bal
       <td><span class="chip ${STATUS[c.status].cls}">${STATUS[c.status].label}</span></td>
       <td class="r num">${money(c.amount_cents)}</td>
       <td class="r num">${money(c.paid_cents)}</td>
-      <td class="r small muted">${c.push_count ? `${c.push_count}× · ${dateTime(c.last_push_at)}` : '—'}</td>
+      <td class="r small muted">${c.push_count ? `${c.push_count}, el último el ${dateTime(c.last_push_at)}` : '—'}</td>
       <td class="r">${c.status !== 'paid' && !c.is_sample && unit.phone ? html`<button class="btn sm" data-post="/admin/charges/${c.id}/push">Enviar push</button>` : ''}
         ${c.status !== 'paid' && config.peyMock && !c.is_sample ? html`<button class="btn sm" data-post="/dev/simulate/${c.id}">Simular pago</button>` : ''}</td>
     </tr>`)}</tbody>
@@ -342,7 +342,7 @@ ${reminders.length ? html`<div class="card">
 export function settingsPage({ condo, flash, error, testClabe, counts }) {
   const s = BANK_STATUS[condo.bank_status];
   return layout({
-    title: `Ajustes · ${condo.name}`,
+    title: `Ajustes de ${condo.name}`,
     nav: adminNav(condo, 'settings'),
     body: html`
 <h1>Ajustes</h1>
@@ -379,9 +379,9 @@ ${error ? html`<div class="alert due">${error}</div>` : ''}
   <p class="muted">Los pagos CoDi llegan directo a esta CLABE: VecinPago nunca toca el dinero.
   Registrar una cuenta nueva con Banxico tarda hasta 5 días hábiles.</p>
   ${condo.bank_account_id
-    ? html`<div class="alert ${s?.cls || ''}">CLABE ••${condo.bank_clabe_last4} (${condo.bank_alias}) · ${s?.label || condo.bank_status}
+    ? html`<div class="alert ${s?.cls || ''}">CLABE terminación ${condo.bank_clabe_last4} (${condo.bank_alias}): ${s?.label || condo.bank_status}
         <form method="post" action="/admin/c/${condo.id}/banco/refrescar" style="display:inline"><button class="btn sm" style="margin-left:8px">Actualizar estado</button></form></div>`
-    : html`<div class="alert">Sin CLABE propia: los pagos llegan a la cuenta CoDi ligada a tu API key de pey.</div>`}
+    : html`<div class="alert">Este condominio todavía no tiene CLABE propia. Mientras tanto, los pagos llegan a la cuenta que diste de alta en pey.</div>`}
   <div class="grid2">
     <form method="post" action="/admin/c/${condo.id}/banco/prueba" class="card" style="box-shadow:none">
       <h3>Probar hoy mismo</h3>
@@ -425,14 +425,14 @@ export function portal({ unit, condo, charges, payments, balance, qrs, demo, jus
   const payable = charges.filter((c) => c.status !== 'paid' && !c.is_sample);
   const legacy = charges.filter((c) => c.status !== 'paid' && c.is_sample);
   return layout({
-    title: `${unit.label} · ${condo.name}`,
+    title: `${unit.label}, ${condo.name}`,
     nav: demo ? html`<a href="/demo">← Volver al tablero</a>` : null,
     bodyAttrs: `data-sse="/events/unit/${unit.token}" data-portal="1"`,
     body: html`
 <div class="portal">
   <p class="muted small" style="margin:0">${condo.name}</p>
   <h1>${unit.label}</h1>
-  ${demo ? html`<div class="alert">Modo demo: este es el portal que recibe cada residente. El cobro es real y se procesa con CoDi en producción.</div>` : ''}
+  ${demo ? html`<div class="alert">Así ve su portal cada residente. El cobro es real y lo pagas con CoDi desde tu banco.</div>` : ''}
   ${confirming ? html`<div class="alert warn">Estamos confirmando tu pago con el banco. Esta página se actualiza sola en cuanto llegue.</div>` : ''}
   ${justPaid ? html`<div class="card success"><div class="check"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
       <h2>¡Pago recibido!</h2><p class="muted">Confirmado por CoDi. Tu recibo ya está disponible abajo.</p>
@@ -442,7 +442,7 @@ export function portal({ unit, condo, charges, payments, balance, qrs, demo, jus
   <div class="card" data-charge="${c.id}" style="margin-top:16px">
     <div class="row between"><span class="muted">Mantenimiento ${c.period_name.toLowerCase()}</span><span class="chip ${STATUS[c.status].cls}">${STATUS[c.status].label}</span></div>
     <div class="amount">${money(c.amount_cents - c.paid_cents)}</div>
-    <span class="small muted">Vence ${dateLong(c.due_date)}${c.paid_cents ? ` · ya pagaste ${money(c.paid_cents)}` : ''}</span>
+    <span class="small muted">Vence el ${dateLong(c.due_date)}.${c.paid_cents ? ` Ya pagaste ${money(c.paid_cents)}.` : ''}</span>
     <h3 style="margin-top:18px">Recibe el cobro en tu celular</h3>
     <p class="small muted">Te llega una notificación CoDi en la app de tu banco. Solo la aceptas.</p>
     <form class="row" data-push="/r/${unit.token}/push/${c.id}">
@@ -467,7 +467,7 @@ export function portal({ unit, condo, charges, payments, balance, qrs, demo, jus
     ${payments.length ? html`<ul class="feed">${payments.map((p) => html`<li><span>${p.period_name || 'Pago'}<br><span class="small muted">${dateTime(p.date_paid)}</span></span><span class="row"><b class="num">${money(p.amount_cents)}</b><a class="btn sm" href="/r/${unit.token}/recibo/${p.id}">Recibo</a></span></li>`)}</ul>`
       : html`<p class="muted small">Aún no hay pagos.</p>`}
   </div>
-  <p class="small muted" style="text-align:center;margin-top:20px">Pagos procesados con CoDi®, el sistema de cobros digitales de Banco de México, a través de la API de pey. Sin comisiones para ti.</p>
+  <p class="small muted" style="text-align:center;margin-top:20px">Pagas con CoDi® desde la app de tu banco, sin comisiones. Los cobros los procesa pey.</p>
 </div>`,
   });
 }
@@ -500,7 +500,7 @@ export function mockLinkPage(link) {
   return layout({
     title: 'Link de pago (simulado)',
     body: html`<div class="portal card">
-  <p class="muted small" style="margin:0">Página de pago simulada · en producción esta página es de pey</p>
+  <p class="muted small" style="margin:0">Página de pago simulada. En producción esta página es de pey.</p>
   <h1>Pagar ${money(Math.round(link.amount * 100))}</h1>
   <form method="post" action="/dev/link/${link.id}/pagar" class="stack">
     <button class="btn primary block" name="method" value="CODI">Pagar con CoDi</button>

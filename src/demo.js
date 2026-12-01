@@ -63,7 +63,7 @@ export function seedDemo() {
   return tx(() => {
     const asDemo = demoCondo() ? 0 : 1;
     const r = q.run(`INSERT INTO condos (name, address, kind, default_fee_cents, due_day, is_demo, sample)
-      VALUES ('Torres Jacarandas', 'Ejemplo ficticio · CDMX', 'edificio', ?, 10, ?, 1)`, FEE, asDemo);
+      VALUES ('Torres Jacarandas', 'Narvarte, CDMX', 'edificio', ?, 10, ?, 1)`, FEE, asDemo);
     const condo = q.one('SELECT * FROM condos WHERE id = ?', Number(r.lastInsertRowid));
     let i = 0;
     for (const tower of ['A', 'B']) {

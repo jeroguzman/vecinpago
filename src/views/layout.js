@@ -14,8 +14,8 @@ export function layout({ title, body, nav = null, wide = false, bodyAttrs = '' }
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title ? `${title} · VecinPago` : 'VecinPago · El mantenimiento, cobrado entre vecinos'}</title>
-<meta name="description" content="Cobro de cuotas de mantenimiento para condominios, privadas y edificios con CoDi: sin comisiones, instantáneo y conciliado solo.">
+<title>${title ? `${title} | VecinPago` : 'VecinPago | El mantenimiento, cobrado entre vecinos'}</title>
+<meta name="description" content="Cobra el mantenimiento de tu condominio, privada o edificio con CoDi y deja que los pagos se concilien solos.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +23,7 @@ export function layout({ title, body, nav = null, wide = false, bodyAttrs = '' }
 <link rel="stylesheet" href="/app.css">
 </head>
 <body ${raw(bodyAttrs)}>
-${config.peyMock ? html`<div class="mockbar">Modo simulado · no se llama a la API real de pey. Configura <code>PEY_API_KEY</code> para cobrar de verdad.</div>` : ''}
+${config.peyMock ? html`<div class="mockbar">Modo simulado. Configura <code>PEY_API_KEY</code> para cobrar de verdad.</div>` : ''}
 <header class="topbar">
   <div class="wrap ${wide ? 'wide' : ''} topbar-in">
     <a class="brand" href="/">${logo}<span>VecinPago</span></a>

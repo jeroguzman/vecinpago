@@ -305,7 +305,7 @@ app.post('/admin/c/:cid/p/:pid/push', requireAdmin, asyncH(async (req, res) => {
   const period = q.one('SELECT * FROM periods WHERE id = ? AND condo_id = ?', Number(req.params.pid), req.condo.id);
   if (!period) return res.status(404).json({ ok: false, error: 'Periodo no encontrado' });
   const r = await billing.sendPushToPending(period.id);
-  const msg = `Cobro enviado a ${r.sent} unidades${r.failed.length ? ` · ${r.failed.length} con error (${r.failed[0].error})` : ''}`;
+  const msg = `Cobro enviado a ${r.sent} unidades${r.failed.length ? `; ${r.failed.length} con error (${r.failed[0].error})` : ''}`;
   res.json({ ok: true, message: msg });
 }));
 
@@ -487,7 +487,7 @@ if (!q.one('SELECT count(*) AS n FROM condos').n) seedDemo();
 startReconciler();
 startReminders();
 app.listen(config.port, () => {
-  console.log(`VecinPago en ${config.baseUrl} · ${config.peyMock ? 'modo SIMULADO' : 'API de pey en producción'}`);
+  console.log(`VecinPago en ${config.baseUrl} (${config.peyMock ? 'modo simulado' : 'producción'})`);
   if (config.adminPassword === 'admin') console.warn('Aviso: ADMIN_PASSWORD no configurado: la contraseña es "admin"');
   const d = demoCondo();
   if (d) console.log(`Demo: ${config.baseUrl}/demo`);

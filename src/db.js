@@ -145,6 +145,7 @@ addColumn('condos', 'remind_on_due', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('condos', 'remind_after_days', 'INTEGER NOT NULL DEFAULT 3');
 addColumn('charges', 'last_reminder_day', 'TEXT');
 addColumn('charges', 'reminder_count', 'INTEGER NOT NULL DEFAULT 0');
+db.exec("UPDATE condos SET address = 'Narvarte, CDMX' WHERE sample = 1 AND address = 'Ejemplo ficticio · CDMX'");
 
 export const newToken = () => crypto.randomBytes(12).toString('base64url');
 
