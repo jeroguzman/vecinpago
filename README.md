@@ -60,6 +60,8 @@ El `Dockerfile` guarda la base SQLite en `/data`, así que hace falta un volumen
 
 ## Código
 
+La documentación técnica completa (arquitectura, flujos, endpoints y deuda técnica) está en [docs/DOCUMENTACION_TECNICA.md](docs/DOCUMENTACION_TECNICA.md).
+
 ```
 src/server.js      rutas, webhook, eventos en vivo, administración
 src/billing.js     periodos, cargos, QR y push, conciliación, saldos
