@@ -32,8 +32,9 @@ export const dateLong = (iso) => df.format(new Date(`${iso}T12:00:00-06:00`));
 
 export const STATUS = {
   paid: { label: 'Pagado', cls: 'ok' },
-  partial: { label: 'Parcial', cls: 'warn' },
-  pending: { label: 'Pendiente', cls: 'due' },
+  partial: { label: 'Parcial', cls: 'partial' },
+  pending: { label: 'Pendiente', cls: 'pend' },
+  late: { label: 'Vencido', cls: 'late' },
 };
 
 export const BANK_STATUS = {
